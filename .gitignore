@@ -1,0 +1,15 @@
+# Dependências
+node_modules/
+
+# Variáveis de ambiente
+.env
+.env.*
+
+# Builds
+dist/
+.next/
+build/
+
+# Logs e sistema
+*.log
+.DS_Store
