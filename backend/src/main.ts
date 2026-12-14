@@ -6,7 +6,7 @@ async function bootstrap() {
   const app = await NestFactory.create(AppModule);
   app.enableCors();
   app.useGlobalPipes(
-    new ValidationPipe({
+    new ValidationPipe({ // -> valida os DTOs de todas as classes
       whitelist: true,
       forbidNonWhitelisted: true,
       transform: true,

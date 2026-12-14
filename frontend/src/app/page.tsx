@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { loginAdmin } from '../services/api';
 import {
   createOrder,
   createProduct,
@@ -89,39 +90,35 @@ export default function Home() {
   const [editDesc, setEditDesc] = useState('');
   const [editPrice, setEditPrice] = useState('');
 
-  const refreshData = useCallback(async () => {
+  //Login/Autenticação
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [isLoginModalOpen, setIsLoginModalOpen] = useState(false);
+  const [loginEmail, setLoginEmail] = useState('');
+  const [loginPassword, setLoginPassword] = useState('');
+  const [isLoggingIn, setIsLoggingIn] = useState(false);
+
+  async function refreshData(loggedIn: boolean) {
     try {
-      const [productsData, ordersData] = await Promise.all([
-        getProducts(),
-        getOrders(),
-      ]);
+      const productsData = await getProducts();
       setProducts(productsData);
-      setOrders(ordersData);
+
+      if (loggedIn) {
+        const ordersData = await getOrders();
+        setOrders(ordersData);
+      } else {
+        setOrders([]); // Garante que pedidos fiquem vazios ao deslogar
+      }
     } catch (error) {
-      console.error('Erro ao atualizar dados:', error);
+      console.warn(error);
+      toast.error('Erro ao carregar dados do servidor.');
     }
-  }, []);
+  }
+
 
   useEffect(() => {
-    let active = true;
-
-    Promise.all([getProducts(), getOrders()])
-      .then(([productsData, ordersData]) => {
-        if (!active) return;
-        setProducts(productsData);
-        setOrders(ordersData);
-      })
-      .catch((error) => {
-        console.error('Erro ao carregar dados:', error);
-        toast.error('Falha ao conectar com o servidor.');
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-
-    return () => {
-      active = false;
-    };
+    const loggedIn = Boolean(localStorage.getItem('tramodelli_token'));
+    setIsAuthenticated(loggedIn);
+    refreshData(loggedIn);
   }, []);
 
   // --- AÇÕES DE PEDIDO ---
@@ -133,8 +130,43 @@ export default function Home() {
     setOrderModalOpen(true);
   }
 
-  async function handleCreateOrder(e: React.FormEvent) {
+  async function handleLogin(e: React.FormEvent) {
     e.preventDefault();
+    setIsLoggingIn(true);
+
+    try {
+      const response = await loginAdmin(loginEmail, loginPassword);
+      localStorage.setItem('tramodelli_token', response.access_token);
+      setIsAuthenticated(true);
+      setIsLoginModalOpen(false);
+      setLoginEmail('');
+      setLoginPassword('');
+      toast.success('Login realizado com sucesso!');
+      await refreshData(true); // Carrega produtos e pedidos agora que está logado
+    } catch (error) {
+      console.warn(error);
+      toast.error('E-mail ou senha inválidos.');
+    } finally {
+      setIsLoggingIn(false);
+    }
+  }
+
+  function handleLogout() {
+    localStorage.removeItem('tramodelli_token');
+    setIsAuthenticated(false);
+    setOrders([]); // Limpa os pedidos da memória ao sair
+    setActiveTab('vitrine'); // Garante que volte para a aba pública (ajuste o nome da aba se for diferente no seu código)
+    toast.info('Sessão encerrada.');
+  }
+
+  async function handleCreateOrder(e: React.FormEvent) {
+
+    e.preventDefault();
+    await refreshData(isAuthenticated); // Se for visitante, recarrega só produtos; se for admin, recarrega ambos
+    if (!isAuthenticated) {
+      toast.error('Você precisa estar logado para registrar pedidos.');
+      return;
+    }
     if (!selectedProduct) return;
 
     try {
@@ -167,6 +199,11 @@ export default function Home() {
   // --- AÇÕES DE PRODUTO ---
   async function handleCreateProduct(e: React.FormEvent) {
     e.preventDefault();
+    await refreshData(isAuthenticated); // Se for visitante, recarrega só produtos; se for admin, recarrega ambos
+    if (!isAuthenticated) {
+      toast.error('Você precisa estar logado para registrar pedidos.');
+      return;
+    }
     try {
       await createProduct({
         name: prodName,
@@ -196,6 +233,11 @@ export default function Home() {
 
   async function handleUpdateProduct(e: React.FormEvent) {
     e.preventDefault();
+    await refreshData(isAuthenticated); // Se for visitante, recarrega só produtos; se for admin, recarrega ambos
+    if (!isAuthenticated) {
+      toast.error('Você precisa estar logado para registrar pedidos.');
+      return;
+    }
     if (!editingProduct) return;
 
     try {
@@ -230,6 +272,11 @@ export default function Home() {
   }
 
   async function handleDeleteProduct(id: number) {
+    await refreshData(isAuthenticated); // Se for visitante, recarrega só produtos; se for admin, recarrega ambos
+    if (!isAuthenticated) {
+      toast.error('Você precisa estar logado para registrar pedidos.');
+      return;
+    }
     if (!confirm('Tem certeza que deseja excluir este doce?')) return;
     try {
       await deleteProduct(id);
@@ -258,6 +305,26 @@ export default function Home() {
             <p className="text-sm text-zinc-500">
               Vitrine de encomendas e painel de controle de produção
             </p>
+            {isAuthenticated ? (
+              <Button
+                variant="outline"
+                size="sm"
+                className="mt-2"
+                onClick={handleLogout}
+              >
+                Sair
+              </Button>
+            ) :
+              (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="mt-2"
+                  onClick={() => setIsLoginModalOpen(true)}
+                >
+                  Entrar
+                </Button>
+              )}
           </div>
           <Badge variant="outline" className="w-fit text-xs">
             {
@@ -621,6 +688,54 @@ export default function Home() {
             </form>
           </DialogContent>
         </Dialog>
+
+        {isLoginModalOpen && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+            <div className="w-full max-w-md rounded-xl bg-white p-6 shadow-xl">
+              <h2 className="mb-4 text-xl font-bold text-gray-800">Acesso Administrativo</h2>
+              <form onSubmit={handleLogin} className="space-y-4">
+                <div>
+                  <label className="block text-sm font-medium text-gray-700">E-mail</label>
+                  <input
+                    type="email"
+                    required
+                    value={loginEmail}
+                    onChange={(e) => setLoginEmail(e.target.value)}
+                    placeholder="admin@loja.com"
+                    className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-gray-900"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-gray-700">Senha</label>
+                  <input
+                    type="password"
+                    required
+                    value={loginPassword}
+                    onChange={(e) => setLoginPassword(e.target.value)}
+                    placeholder="••••••"
+                    className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-gray-900"
+                  />
+                </div>
+                <div className="flex justify-end gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setIsLoginModalOpen(false)}
+                    className="rounded-lg border border-gray-300 px-4 py-2 text-sm text-gray-700 hover:bg-gray-50"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={isLoggingIn}
+                    className="rounded-lg bg-amber-600 px-4 py-2 text-sm font-medium text-white hover:bg-amber-700 disabled:opacity-50"
+                  >
+                    {isLoggingIn ? 'Entrando...' : 'Entrar'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
       </div>
     </main>
   );
