@@ -97,28 +97,54 @@ export default function Home() {
   const [loginPassword, setLoginPassword] = useState('');
   const [isLoggingIn, setIsLoggingIn] = useState(false);
 
-  async function refreshData(loggedIn: boolean) {
+  // 1. Mantém refreshData para chamadas após ações do usuário (botões/modais)
+  async function refreshData() {
+    const hasToken = Boolean(localStorage.getItem('tramodelli_token'));
+
     try {
       const productsData = await getProducts();
       setProducts(productsData);
 
-      if (loggedIn) {
+      if (hasToken) {
         const ordersData = await getOrders();
         setOrders(ordersData);
+        setIsAuthenticated(true);
       } else {
-        setOrders([]); // Garante que pedidos fiquem vazios ao deslogar
+        setOrders([]);
+        setIsAuthenticated(false);
       }
     } catch (error) {
+      setOrders([]);
+      setIsAuthenticated(false);
       console.warn(error);
       toast.error('Erro ao carregar dados do servidor.');
+    } finally {
+      setLoading(false);
     }
   }
 
-
+  // 2. No useEffect inicial, declara a função async internamente (padrão oficial React 19)
   useEffect(() => {
-    const loggedIn = Boolean(localStorage.getItem('tramodelli_token'));
-    setIsAuthenticated(loggedIn);
-    refreshData(loggedIn);
+    const initPage = async () => {
+      const loggedIn = Boolean(localStorage.getItem('tramodelli_token'));
+      try {
+        const productsData = await getProducts();
+        setProducts(productsData);
+        setIsAuthenticated(loggedIn);
+
+        if (loggedIn) {
+          const ordersData = await getOrders();
+          setOrders(ordersData);
+        }
+      } catch (error) {
+        console.warn(error);
+        toast.error('Erro ao carregar dados do servidor.');
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    void initPage();
   }, []);
 
   // --- AÇÕES DE PEDIDO ---
@@ -142,7 +168,7 @@ export default function Home() {
       setLoginEmail('');
       setLoginPassword('');
       toast.success('Login realizado com sucesso!');
-      await refreshData(true); // Carrega produtos e pedidos agora que está logado
+      await refreshData(); // Carrega produtos e pedidos agora que está logado
     } catch (error) {
       console.warn(error);
       toast.error('E-mail ou senha inválidos.');
@@ -155,18 +181,14 @@ export default function Home() {
     localStorage.removeItem('tramodelli_token');
     setIsAuthenticated(false);
     setOrders([]); // Limpa os pedidos da memória ao sair
-    setActiveTab('vitrine'); // Garante que volte para a aba pública (ajuste o nome da aba se for diferente no seu código)
     toast.info('Sessão encerrada.');
   }
 
   async function handleCreateOrder(e: React.FormEvent) {
 
     e.preventDefault();
-    await refreshData(isAuthenticated); // Se for visitante, recarrega só produtos; se for admin, recarrega ambos
-    if (!isAuthenticated) {
-      toast.error('Você precisa estar logado para registrar pedidos.');
-      return;
-    }
+    await refreshData(); // Se for visitante, recarrega só produtos; se for admin, recarrega ambos
+
     if (!selectedProduct) return;
 
     try {
@@ -199,7 +221,7 @@ export default function Home() {
   // --- AÇÕES DE PRODUTO ---
   async function handleCreateProduct(e: React.FormEvent) {
     e.preventDefault();
-    await refreshData(isAuthenticated); // Se for visitante, recarrega só produtos; se for admin, recarrega ambos
+    await refreshData(); // Se for visitante, recarrega só produtos; se for admin, recarrega ambos
     if (!isAuthenticated) {
       toast.error('Você precisa estar logado para registrar pedidos.');
       return;
@@ -233,7 +255,7 @@ export default function Home() {
 
   async function handleUpdateProduct(e: React.FormEvent) {
     e.preventDefault();
-    await refreshData(isAuthenticated); // Se for visitante, recarrega só produtos; se for admin, recarrega ambos
+    await refreshData(); // Se for visitante, recarrega só produtos; se for admin, recarrega ambos
     if (!isAuthenticated) {
       toast.error('Você precisa estar logado para registrar pedidos.');
       return;
@@ -272,7 +294,7 @@ export default function Home() {
   }
 
   async function handleDeleteProduct(id: number) {
-    await refreshData(isAuthenticated); // Se for visitante, recarrega só produtos; se for admin, recarrega ambos
+    await refreshData(); // Se for visitante, recarrega só produtos; se for admin, recarrega ambos
     if (!isAuthenticated) {
       toast.error('Você precisa estar logado para registrar pedidos.');
       return;
