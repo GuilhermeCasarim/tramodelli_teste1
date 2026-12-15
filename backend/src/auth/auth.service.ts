@@ -1,30 +1,35 @@
 import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
-import * as bcrypt from 'bcryptjs';
+import { PrismaService } from '../prisma/prisma.service'; // ajuste o caminho se necessário
+import * as bcrypt from 'bcrypt';
 
 @Injectable()
 export class AuthService {
-  // Hash gerado em memória para a senha padrão "admin123"
-  private readonly adminEmail = 'admin@loja.com';
-  private readonly adminPasswordHash = bcrypt.hashSync('admin123', 10);
-
-  constructor(private readonly jwtService: JwtService) {}
+  constructor(
+    private prisma: PrismaService,
+    private jwtService: JwtService,
+  ) {}
 
   async login(email: string, password: string) {
-    const isEmailValid = email === this.adminEmail;
-    const isPasswordValid = bcrypt.compareSync(password, this.adminPasswordHash);
+    // 1. Busca o usuário real no PostgreSQL
+    const user = await this.prisma.user.findUnique({
+      where: { email },
+    });
 
-    if (!isEmailValid || !isPasswordValid) {
-      throw new UnauthorizedException('E-mail ou senha inválidos.');
+    // 2. Compara a senha digitada com o hash salvo no banco
+    if (!user || !(await bcrypt.compare(password, user.password))) {
+      throw new UnauthorizedException('E-mail ou senha inválidos');
     }
 
-    const payload = { sub: 'admin-1', email: this.adminEmail, role: 'ADMIN' };
+    // 3. Gera o JWT com os dados reais do banco
+    const payload = { sub: user.id, email: user.email };
 
     return {
       access_token: await this.jwtService.signAsync(payload),
       user: {
-        email: this.adminEmail,
-        role: 'ADMIN',
+        id: user.id,
+        email: user.email,
+        name: user.name,
       },
     };
   }
